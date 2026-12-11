@@ -91,7 +91,6 @@ const BRANDS = ['Hello Kitty', 'Stranger Things', 'Disney Frozen', 'DITA Lancier
 
 export function App() {
   useReveal();
-  const [look, setLook] = useState<'following' | 'idle' | 'eye-contact'>('idle');
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -102,17 +101,7 @@ export function App() {
     return () => window.removeEventListener('scroll', on);
   }, []);
 
-  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  const lookLabel =
-    look === 'eye-contact'
-      ? 'Eye contact'
-      : look === 'following'
-        ? touch
-          ? 'Following your finger'
-          : 'Following your cursor'
-        : touch
-          ? 'Drag anywhere, I’ll look there'
-          : 'Move your cursor, I’ll follow it';
+
 
   return (
     <div className="min-h-screen bg-paper text-ink">
@@ -206,22 +195,9 @@ export function App() {
           {/* viewfinder with the live portrait */}
           <div className="reveal relative order-first mx-auto w-full max-w-[520px] lg:order-none" style={{ ['--d' as string]: '200ms' }}>
             <div className="relative aspect-[1/1] overflow-hidden sm:aspect-[4/5] rounded-[28px] shadow-[0_30px_80px_-30px_rgba(23,25,30,0.45)]">
-              <CharacterCanvas onStateChange={setLook} />
-              <span className="corner top-4 left-4 border-t-2 border-l-2" aria-hidden="true" />
-              <span className="corner top-4 right-4 border-t-2 border-r-2" aria-hidden="true" />
-              <span className="corner bottom-4 left-4 border-b-2 border-l-2" aria-hidden="true" />
-              <span className="corner right-4 bottom-4 border-r-2 border-b-2" aria-hidden="true" />
-              <div className="absolute top-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/45 px-3 py-1 text-[11px] font-semibold tracking-[0.14em] text-white uppercase backdrop-blur">
-                <span className="rec-dot h-2 w-2 rounded-full bg-[#ff4d4d]" aria-hidden="true" /> Live
-              </div>
-              <div className="absolute inset-x-4 bottom-4 flex items-center justify-between rounded-2xl bg-black/45 px-4 py-3 text-white backdrop-blur" aria-live="polite">
-                <span className="text-sm font-medium">{lookLabel}</span>
-                <span className="text-[11px] tracking-wide text-white/75">AI video + code</span>
-              </div>
+              <CharacterCanvas />
             </div>
-            <p className="mt-3 text-center text-xs text-muted">
-              Built with Google Flow and vibe coding. <a href="#made" className="font-semibold text-ink underline underline-offset-4">How I made it</a>
-            </p>
+
           </div>
         </section>
 
