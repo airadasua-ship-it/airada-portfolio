@@ -82,7 +82,7 @@ const NAV = [
   { id: 'video', label: 'Video' },
   { id: 'system', label: 'System' },
   { id: 'experience', label: 'Experience' },
-  { id: 'made', label: 'How I built this' },
+  { id: 'skills', label: 'Skills' },
 ];
 
 const BRANDS = ['Hello Kitty', 'Stranger Things', 'Disney Frozen', 'DITA Lancier', 'Star Wars', 'CARNIVAL', 'LingLing Kwong', 'Superbrands Thailand', 'Mickey & Friends', 'Junni'];
@@ -292,7 +292,7 @@ export function App() {
                 The <Serif>Content Master Plan</Serif>
               </>
             }
-            intro="A Google Sheets system I built so graphic designers and video editors work from one plan. Each asset carries its brief, copy, owner and status from planning to publishing, and the dashboard rolls everything up by month, market and pillar."
+            intro="A Google Sheets system I built so graphic designers and video editors work from one plan. Each asset carries its brief, copy, owner and status from planning to publishing, and Apps Script code rolls everything up into a dashboard by month, market and pillar."
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {opsStats.map((s, i) => (
@@ -340,7 +340,6 @@ export function App() {
               </li>
             ))}
           </ol>
-          <p className="mt-4 text-xs text-muted">The live sheet holds unreleased campaigns, so figures are aggregated and team names are removed.</p>
         </section>
 
         {/* ---------------------------------------------------------- work */}
@@ -475,6 +474,21 @@ export function App() {
                 </div>
               ))}
             </div>
+            <div className="reveal mt-6 grid gap-6 rounded-3xl bg-sky-soft p-6 md:grid-cols-[0.8fr_1.2fr] md:p-8">
+              <h3 className="text-2xl leading-tight font-semibold">
+                I enjoy <Serif>vibe coding</Serif>
+              </h3>
+              <ul className="space-y-3 text-base leading-7">
+                <li className="flex gap-3">
+                  <span className="mt-3 h-1 w-3 shrink-0 rounded-full bg-navy" aria-hidden="true" />
+                  Writing HTML to build campaign landing pages in CKEditor 4.11.1.
+                </li>
+                <li className="flex gap-3">
+                  <span className="mt-3 h-1 w-3 shrink-0 rounded-full bg-navy" aria-hidden="true" />
+                  Using Google Apps Script to cut repetitive work in Google Sheets, like the scripts behind the Content Master Plan.
+                </li>
+              </ul>
+            </div>
             <div className="mt-6 grid gap-6 md:grid-cols-[1fr_1fr_1fr_1.2fr]">
               {languageProfiles.map((l, i) => (
                 <div key={l.name} className="reveal rounded-3xl border border-line bg-paper p-6" style={{ ['--d' as string]: `${i * 80}ms` }}>
@@ -492,50 +506,6 @@ export function App() {
               </div>
             </div>
           </div>
-        </section>
-
-        {/* ---------------------------------------------------------- how I built this */}
-        <section id="made" className="mx-auto max-w-7xl px-5 py-24 md:px-8">
-          <SectionHead
-            kicker="Vibe coding"
-            title={
-              <>
-                How I built this site <Serif>with AI</Serif>
-              </>
-            }
-            intro="The portrait at the top isn’t a GIF. I directed AI tools to generate it, then coded a small engine that picks the right video frame for wherever your cursor is."
-          />
-          <div className="grid gap-6 md:grid-cols-3">
-            {[
-              {
-                img: '/character/process-portrait.webp',
-                step: 'Generate the portrait',
-                text: 'Turned my photo into a consistent studio portrait with an image model, using a prompt I wrote and refined.',
-              },
-              {
-                img: '/character/process-frames.webp',
-                step: 'Direct the motion',
-                text: 'Wrote a shot brief for Google Flow: locked camera, one slow circle, eyes leading the head, no talking.',
-              },
-              {
-                img: '/character/process-map.webp',
-                step: 'Map every frame',
-                text: 'Measured where the head and eyes point in each of 192 frames, then the site shows the frame closest to your cursor.',
-              },
-            ].map((s, i) => (
-              <figure key={s.step} className="reveal overflow-hidden rounded-3xl border border-line bg-card" style={{ ['--d' as string]: `${i * 100}ms` }}>
-                <div className="aspect-[16/10] overflow-hidden bg-sky-soft">
-                  <img src={s.img} alt="" loading="lazy" className="h-full w-full object-contain" />
-                </div>
-                <figcaption className="p-6">
-                  <div className="font-serif text-3xl text-navy italic">0{i + 1}</div>
-                  <div className="mt-1 text-lg font-semibold">{s.step}</div>
-                  <p className="mt-2 text-sm leading-6 text-muted">{s.text}</p>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-          <p className="reveal mt-6 text-sm text-muted">Stack: React, Vite and Tailwind, deployed on Vercel. Built in conversation with Claude.</p>
         </section>
 
         {/* ---------------------------------------------------------- contact */}
