@@ -40,19 +40,24 @@ sm = lambda a, k=5: np.convolve(np.pad(a, k // 2, mode='edge'), np.ones(k) / k, 
 hx, hy, ex = (sm(np.array([f[k] for f in F]), 5 if k != 'ex' else 7) for k in ('hx', 'hy', 'ex'))
 op = np.array([f['op'] for f in F])
 hy0 = np.median(hy[:6])
-# scale so the extremes land near +-1 (signs calibrated on the Flow video: x right +, y down +)
-X = -(0.65 * hx / np.abs(hx).max() + 0.35 * ex / np.abs(ex).max())
+# scale so the extremes land near +-1 (x: screen right +, y: down +; verified by eye on the Flow video)
+X = 0.65 * hx / np.abs(hx).max() + 0.35 * ex / np.abs(ex).max()
 Y = np.where(hy > hy0, (hy - hy0) / (hy.max() - hy0), (hy - hy0) / (hy0 - hy.min()))
 n = len(F)
 win = np.array([np.median(op[max(0, i - 10):i + 11]) for i in range(n)])
 blink = op < 0.7 * win
 blink = blink | np.convolve(blink, [1, 1, 1], 'same').astype(bool)
 front = min(range(min(10, n)), key=lambda i: np.hypot(X[i], Y[i]))
-keep = sorted(set([i for i in range(n) if not blink[i] and i % 2 == 0] + [front]))
+keep = sorted(set([i for i in range(n) if not blink[i]] + [front]))
+seg, sid = [], 0
 for k, i in enumerate(keep):
-    cv2.imwrite(f'{out}/{k}.webp', frames[i], [cv2.IMWRITE_WEBP_QUALITY, 80])
+    if k and i - keep[k - 1] > 2: sid += 1
+    seg.append(sid)
+for k, i in enumerate(keep):
+    x0 = int(F[front]['eyes'][0]) - 320
+    cv2.imwrite(f'{out}/{k}.webp', frames[i][:, x0:x0 + 640], [cv2.IMWRITE_WEBP_QUALITY, 76])
 bg = np.median(frames[0][5:80, 5:200].reshape(-1, 3), 0)
 H, W = frames[0].shape[:2]
 print(json.dumps(dict(count=len(keep), front=keep.index(front), bg='#%02x%02x%02x' % (int(bg[2]), int(bg[1]), int(bg[0])),
-                      width=W, height=H, eyes=[round(v, 1) for v in F[front]['eyes']],
+                      width=640, height=H, eyes=[320.0, round(F[front]['eyes'][1], 1)], seg=seg,
                       points=[[round(float(X[i]), 3), round(float(Y[i]), 3)] for i in keep])))
