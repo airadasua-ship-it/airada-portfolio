@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { TelemetryData } from './CharacterCanvas';
+// Unused debug panel (kept for reference).
+type TelemetryData = { angleDeg: number; compassDir: string; isDeadzone: boolean; frameIndex: number; fps: number; cursorX: number; cursorY: number; isOverriding: boolean };
 import { Compass, Activity, Play, Pause, ChevronUp, ChevronDown } from 'lucide-react';
 import { sound } from '../utils/audio';
 
