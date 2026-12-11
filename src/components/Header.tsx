@@ -16,10 +16,10 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSound,
 }) => {
   const navItems = [
-    { id: 'impact', label: 'IMPACT' },
-    { id: 'about', label: 'ABOUT' },
+    { id: 'projects', label: 'WORK' },
+    { id: 'video', label: 'VIDEO' },
+    { id: 'system', label: 'SYSTEM' },
     { id: 'experience', label: 'EXPERIENCE' },
-    { id: 'skills', label: 'SKILLS' },
     { id: 'contact', label: 'CONTACT' },
   ];
 
@@ -29,13 +29,13 @@ export const Header: React.FC<HeaderProps> = ({
         className="pointer-events-auto flex items-center gap-1.5 px-3 py-2 rounded-full glass-nav shadow-2xl transition-all duration-300"
         style={{ backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}
       >
-        <div className="flex items-center gap-2 px-2 py-1">
+        <div className="hidden items-center gap-2 px-2 py-1 md:flex">
           <span className="text-[10px] sm:text-[11px] tracking-[0.28em] font-bold uppercase text-white/90">
             AIRADA SUANJAN
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 overflow-x-auto">
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (

@@ -1,5 +1,16 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../utils/audio';
+import { CHARACTER } from './characterMeta';
+
+/**
+ * Portrait whose head and eyes follow the cursor, driven by real video frames.
+ *
+ * Every frame of the source video was measured (head turn + where the eyes point)
+ * and stored in CHARACTER.points as an (x, y) direction: x = right, y = down, about -1..1.
+ * At runtime the cursor direction is smoothed, then the frame whose measured
+ * direction is closest is shown. Moving the cursor across the face passes through
+ * the centre frames, so the motion stays natural instead of spinning around.
+ */
 
 export interface TelemetryData {
   angleDeg: number;
@@ -14,24 +25,14 @@ export interface TelemetryData {
 
 interface CharacterCanvasProps {
   onTelemetryUpdate?: (data: TelemetryData) => void;
-  manualOverrideAngle?: number | null; // in degrees, null when tracking mouse
+  manualOverrideAngle?: number | null;
   autoPatrol?: boolean;
 }
 
-const TOTAL_FRAMES = 64;
-const BG_COLOR = '#AEC6CF'; // pastel blue background applied globally
-const LERP_FACTOR = 0.26; // tracks in ~35ms with zero lag (user specified ~0.26)
-
-const COMPASS_NAMES = [
-  'EAST [RIGHT]',
-  'SOUTH-EAST [DOWN-RIGHT]',
-  'SOUTH [DOWN]',
-  'SOUTH-WEST [DOWN-LEFT]',
-  'WEST [LEFT]',
-  'NORTH-WEST [UP-LEFT]',
-  'NORTH [UP]',
-  'NORTH-EAST [UP-RIGHT]'
-];
+const BG_COLOR = CHARACTER.bg;
+const SMOOTH = 0.11; // easing of the gaze per frame (lower = calmer, more natural)
+const HYSTERESIS = 0.035; // stops flicker between two near-equal frames
+const COMPASS_NAMES = ['RIGHT', 'DOWN-RIGHT', 'DOWN', 'DOWN-LEFT', 'LEFT', 'UP-LEFT', 'UP', 'UP-RIGHT'];
 
 export const CharacterCanvas: React.FC<CharacterCanvasProps> = ({
   onTelemetryUpdate,
@@ -39,239 +40,217 @@ export const CharacterCanvas: React.FC<CharacterCanvasProps> = ({
   autoPatrol = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [loadedCount, setLoadedCount] = useState(0);
-  const [isReady, setIsReady] = useState(false);
-
-  // Store preloaded images
   const framesRef = useRef<HTMLImageElement[]>([]);
-  const centerFrameRef = useRef<HTMLImageElement | null>(null);
+  const loadedRef = useRef<boolean[]>([]);
+  const [frontReady, setFrontReady] = useState(false);
 
-  // Internal tracking state
-  const mousePosRef = useRef<{ x: number; y: number }>({
-    x: typeof window !== 'undefined' ? window.innerWidth / 2 : 500,
-    y: typeof window !== 'undefined' ? window.innerHeight / 2 : 300,
-  });
-  const currentAngleRef = useRef<number>(0);
-  const wasInDeadzoneRef = useRef<boolean>(false);
-  const patrolAngleRef = useRef<number>(0);
-  const lastFpsTimeRef = useRef<number>(performance.now());
-  const frameCountRef = useRef<number>(0);
-  const fpsRef = useRef<number>(60);
+  const pointerRef = useRef({ x: 0, y: 0, active: false, last: 0 });
+  const gazeRef = useRef({ x: 0, y: 0 });
+  const currentRef = useRef<number>(CHARACTER.front);
+  const lastReportRef = useRef({ t: 0, dead: false });
 
-  // Shortest path circular angle lerp
-  const lerpAngle = (current: number, target: number, factor: number): number => {
-    let diff = (target - current) % (Math.PI * 2);
-    if (diff < -Math.PI) diff += Math.PI * 2;
-    if (diff > Math.PI) diff -= Math.PI * 2;
-    return current + diff * factor;
-  };
-
-  // Preload all 64 frames + center frame into memory
+  // Load the front-facing frame first so something shows immediately, then the rest.
   useEffect(() => {
-    let count = 0;
-    const frames: HTMLImageElement[] = [];
-
-    // Preload center frame
-    const centerImg = new Image();
-    centerImg.src = '/frames/center.webp';
-    centerImg.onload = () => {
-      count++;
-      setLoadedCount(count);
-      if (count === TOTAL_FRAMES + 1) setIsReady(true);
-    };
-    centerFrameRef.current = centerImg;
-
-    // Preload 64 directional frames
-    for (let i = 0; i < TOTAL_FRAMES; i++) {
-      const img = new Image();
-      img.src = `/frames/frame_${i}.webp`;
-      img.onload = () => {
-        count++;
-        setLoadedCount(count);
-        if (count === TOTAL_FRAMES + 1) setIsReady(true);
-      };
-      frames.push(img);
-    }
-    framesRef.current = frames;
-  }, []);
-
-  // Mouse and touch tracking listeners
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      mousePosRef.current = { x: e.clientX, y: e.clientY };
-    };
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length > 0) {
-        const touch = e.touches[0];
-        mousePosRef.current = { x: touch.clientX, y: touch.clientY };
+    const n = CHARACTER.count;
+    framesRef.current = new Array(n);
+    loadedRef.current = new Array(n).fill(false);
+    const load = (i: number) =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          loadedRef.current[i] = true;
+          resolve();
+        };
+        img.onerror = () => resolve();
+        img.src = `${CHARACTER.dir}/${i}.webp`;
+        framesRef.current[i] = img;
+      });
+    let cancelled = false;
+    load(CHARACTER.front).then(async () => {
+      if (cancelled) return;
+      setFrontReady(true);
+      const rest = Array.from({ length: n }, (_, i) => i).filter((i) => i !== CHARACTER.front);
+      for (let k = 0; k < rest.length; k += 8) {
+        if (cancelled) return;
+        await Promise.all(rest.slice(k, k + 8).map(load));
       }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length > 0) {
-        const touch = e.touches[0];
-        mousePosRef.current = { x: touch.clientX, y: touch.clientY };
-      }
-    };
-
-    const handleTouchEnd = () => {
-      mousePosRef.current = {
-        x: window.innerWidth / 2,
-        y: window.innerHeight / 2,
-      };
-    };
-
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    window.addEventListener('touchstart', handleTouchStart, { passive: true });
-    window.addEventListener('touchmove', handleTouchMove, { passive: true });
-    window.addEventListener('touchend', handleTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-
+    });
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('touchstart', handleTouchStart);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchEnd);
+      cancelled = true;
     };
   }, []);
 
-  // Main 60 FPS requestAnimationFrame rendering loop
+  // Pointer tracking (mouse + touch)
   useEffect(() => {
-    if (!isReady) return;
+    const set = (x: number, y: number) => {
+      pointerRef.current = { x, y, active: true, last: performance.now() };
+    };
+    const onMove = (e: MouseEvent) => set(e.clientX, e.clientY);
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches.length) set(e.touches[0].clientX, e.touches[0].clientY);
+    };
+    const onLeave = () => {
+      pointerRef.current.active = false;
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('touchstart', onTouch, { passive: true });
+    window.addEventListener('touchmove', onTouch, { passive: true });
+    window.addEventListener('touchend', onLeave, { passive: true });
+    document.addEventListener('mouseleave', onLeave);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('touchstart', onTouch);
+      window.removeEventListener('touchmove', onTouch);
+      window.removeEventListener('touchend', onLeave);
+      document.removeEventListener('mouseleave', onLeave);
+    };
+  }, []);
 
-    let animId: number;
+  useEffect(() => {
+    if (!frontReady) return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d', { alpha: false });
+    if (!canvas || !ctx) return;
 
-    const render = () => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const pts = CHARACTER.points;
+    let patrol = 0;
+    let animId = 0;
+
+    const pickFrame = (x: number, y: number) => {
+      const cur = currentRef.current;
+      const dist = (i: number) => {
+        const dx = pts[i][0] - x;
+        const dy = pts[i][1] - y;
+        return dx * dx + dy * dy;
+      };
+      let best = cur;
+      let bestD = loadedRef.current[cur] ? dist(cur) : Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        if (!loadedRef.current[i]) continue;
+        const d = dist(i);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best !== cur && loadedRef.current[cur]) {
+        const dc = Math.sqrt(dist(cur));
+        if (dc - Math.sqrt(bestD) < HYSTERESIS) return cur;
+      }
+      return best;
+    };
+
+    const render = (now: number) => {
       const W = window.innerWidth;
       const H = window.innerHeight;
-      const dpr = window.devicePixelRatio || 1;
-
-      // Adjust canvas resolution for razor-sharp Retina rendering
-      const targetW = Math.round(W * dpr);
-      const targetH = Math.round(H * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const tw = Math.round(W * dpr);
+      const th = Math.round(H * dpr);
+      if (canvas.width !== tw || canvas.height !== th) {
+        canvas.width = tw;
+        canvas.height = th;
       }
 
-      ctx.save();
-      ctx.scale(dpr, dpr);
+      // Layout: on wide screens the portrait sits right of the intro card, anchored to the
+      // bottom edge; on narrow screens it covers the screen with the face centred.
+      const IW = CHARACTER.width;
+      const IH = CHARACTER.height;
+      const wide = W / H >= 1.15 && W >= 900;
+      let scale: number;
+      let drawX: number;
+      let drawY: number;
+      if (wide) {
+        scale = (H * 0.9) / IH;
+        drawX = W * 0.62 - CHARACTER.eyes[0] * scale;
+        drawY = H - IH * scale;
+      } else {
+        scale = Math.max(W / IW, H / IH);
+        drawX = W / IW < H / IH ? W / 2 - CHARACTER.eyes[0] * scale : (W - IW * scale) / 2;
+        drawY = (H - IH * scale) / 2;
+      }
+      const drawW = IW * scale;
+      const drawH = IH * scale;
+      const faceX = drawX + CHARACTER.eyes[0] * scale;
+      const faceY = drawY + CHARACTER.eyes[1] * scale;
+
+      // ---- target direction ----
+      let tx = 0;
+      let ty = 0;
+      let isDead = false;
+      const p = pointerRef.current;
+      const idle = now - p.last > 5000; // after 5s without movement, look back at the visitor
+      if (autoPatrol) {
+        patrol += 0.015;
+        tx = Math.cos(patrol);
+        ty = Math.sin(patrol);
+      } else if (manualOverrideAngle !== null) {
+        const a = (manualOverrideAngle * Math.PI) / 180;
+        tx = Math.cos(a);
+        ty = Math.sin(a);
+      } else if (p.active && !idle) {
+        const dx = p.x - faceX;
+        const dy = p.y - faceY;
+        const dist = Math.hypot(dx, dy);
+        const dead = 40 * scale;
+        const reach = Math.min(W, H) * 0.32;
+        isDead = dist < dead * 1.6;
+        const g = Math.min(1, Math.max(0, (dist - dead) / reach));
+        if (dist > 0.001) {
+          tx = (dx / dist) * g;
+          ty = (dy / dist) * g;
+        }
+      }
+
+      const k = reduceMotion ? 1 : SMOOTH;
+      gazeRef.current.x += (tx - gazeRef.current.x) * k;
+      gazeRef.current.y += (ty - gazeRef.current.y) * k;
+      const gx = gazeRef.current.x;
+      const gy = gazeRef.current.y;
+
+      const idx = pickFrame(gx, gy);
+      currentRef.current = idx;
+      const img = framesRef.current[idx];
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-
-      // 100vw 100vh object-fit: cover calculations
-      const videoAspect = 1280 / 720;
-      const screenAspect = W / H;
-      let drawW: number, drawH: number, drawX: number, drawY: number;
-
-      if (screenAspect > videoAspect) {
-        drawW = W;
-        drawH = W / videoAspect;
-        drawX = 0;
-        drawY = (H - drawH) / 2;
-      } else {
-        drawH = H;
-        drawW = H * videoAspect;
-        drawX = (W - drawW) / 2;
-        drawY = 0;
-      }
-
-      // Exact face center in screen coordinates
-      const faceCenterX = drawX + drawW * 0.50;
-      const faceCenterY = drawY + drawH * 0.43;
-
-      // Deadzone radius: 12% of minimum screen dimension
-      const deadzoneRadius = Math.min(W, H) * 0.12;
-
-      let targetAngle = currentAngleRef.current;
-      let isInDeadzone = false;
-
-      if (autoPatrol) {
-        // Smoothly orbit in a circle
-        patrolAngleRef.current = (patrolAngleRef.current + 0.015) % (Math.PI * 2);
-        targetAngle = patrolAngleRef.current;
-      } else if (manualOverrideAngle !== null) {
-        targetAngle = (manualOverrideAngle * Math.PI) / 180;
-      } else {
-        const dx = mousePosRef.current.x - faceCenterX;
-        const dy = mousePosRef.current.y - faceCenterY;
-        const dist = Math.hypot(dx, dy);
-
-        if (dist < deadzoneRadius) {
-          isInDeadzone = true;
-        } else {
-          targetAngle = Math.atan2(dy, dx);
-        }
-      }
-
-      // Play soft chime when entering deadzone
-      if (isInDeadzone && !wasInDeadzoneRef.current) {
-        sound.playEyeContact();
-      }
-      wasInDeadzoneRef.current = isInDeadzone;
-
-      // Shortest-path angular lerp with factor 0.26 (~35ms zero-lag response)
-      currentAngleRef.current = lerpAngle(currentAngleRef.current, targetAngle, LERP_FACTOR);
-
-      // Choose crisp frame
-      let imgToDraw: HTMLImageElement | null = null;
-      let activeFrameIdx = 0;
-
-      if (isInDeadzone && centerFrameRef.current) {
-        imgToDraw = centerFrameRef.current;
-      } else {
-        // Map smoothed angle to 0..63.
-        // Frames in the sprite are arranged opposite to the angular sign, so
-        // invert the frame index mapping so the character looks TOWARD the cursor.
-        const normAngle = ((currentAngleRef.current % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        const rawIdx = Math.round((normAngle / (Math.PI * 2)) * TOTAL_FRAMES) % TOTAL_FRAMES;
-        activeFrameIdx = (TOTAL_FRAMES - rawIdx) % TOTAL_FRAMES;
-        imgToDraw = framesRef.current[activeFrameIdx] || centerFrameRef.current;
-      }
-
-      // Draw EXACTLY ONE crisp frame at 100% opacity. NO alpha blending!
-      if (imgToDraw && imgToDraw.complete && imgToDraw.naturalWidth > 0) {
-        // Only fill background when a solid BG_COLOR is required
-        if (BG_COLOR !== 'transparent') {
-          ctx.fillStyle = BG_COLOR;
-          ctx.fillRect(0, 0, W, H);
-        } else {
-          // clear the canvas to transparent before drawing
-          ctx.clearRect(0, 0, W, H);
-        }
-        ctx.drawImage(imgToDraw, drawX, drawY, drawW, drawH);
-      }
-
-      ctx.restore();
-
-      // FPS calculation & Telemetry update
-      frameCountRef.current++;
-      const now = performance.now();
-      if (now - lastFpsTimeRef.current >= 500) {
-        fpsRef.current = Math.round((frameCountRef.current * 1000) / (now - lastFpsTimeRef.current));
-        frameCountRef.current = 0;
-        lastFpsTimeRef.current = now;
-      }
+      ctx.fillStyle = BG_COLOR;
+      ctx.fillRect(0, 0, W, H);
+      if (img && img.complete && img.naturalWidth) ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      // feather the frame edges into the background so the video border never shows
+      const fe = 48;
+      const edge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
+        const gr = ctx.createLinearGradient(x0, y0, x1, y1);
+        gr.addColorStop(0, BG_COLOR);
+        gr.addColorStop(1, BG_COLOR + '00');
+        ctx.fillStyle = gr;
+        ctx.fillRect(rx, ry, rw, rh);
+      };
+      edge(drawX, 0, drawX + fe, 0, drawX - 1, drawY, fe + 1, drawH);
+      edge(drawX + drawW, 0, drawX + drawW - fe, 0, drawX + drawW - fe, drawY, fe + 1, drawH);
+      if (drawY > 0) edge(0, drawY, 0, drawY + fe, drawX, drawY - 1, drawW, fe + 1);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
 
       if (onTelemetryUpdate) {
-        const currentDeg = Math.round(((((currentAngleRef.current % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) * 180) / Math.PI);
-        const compassSector = Math.round(currentDeg / 45) % 8;
-        onTelemetryUpdate({
-          angleDeg: currentDeg,
-          compassDir: COMPASS_NAMES[compassSector],
-          isDeadzone: isInDeadzone,
-          frameIndex: isInDeadzone ? -1 : activeFrameIdx,
-          fps: fpsRef.current,
-          cursorX: mousePosRef.current.x,
-          cursorY: mousePosRef.current.y,
-          isOverriding: manualOverrideAngle !== null || autoPatrol,
-        });
+        const last = lastReportRef.current;
+        if (isDead !== last.dead || now - last.t > 600) {
+          if (isDead && !last.dead) sound.playEyeContact();
+          last.dead = isDead;
+          last.t = now;
+          const deg = Math.round(((Math.atan2(gy, gx) * 180) / Math.PI + 360) % 360);
+          onTelemetryUpdate({
+            angleDeg: deg,
+            compassDir: COMPASS_NAMES[Math.round(deg / 45) % 8],
+            isDeadzone: isDead,
+            frameIndex: idx,
+            fps: 60,
+            cursorX: p.x,
+            cursorY: p.y,
+            isOverriding: manualOverrideAngle !== null || autoPatrol,
+          });
+        }
       }
 
       animId = requestAnimationFrame(render);
@@ -279,39 +258,21 @@ export const CharacterCanvas: React.FC<CharacterCanvasProps> = ({
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [isReady, manualOverrideAngle, autoPatrol, onTelemetryUpdate]);
+  }, [frontReady, manualOverrideAngle, autoPatrol, onTelemetryUpdate]);
 
   return (
-    <div style={{ zIndex: 2 }} className="absolute inset-0 w-full h-full overflow-hidden bg-[transparent] select-none pointer-events-none">
-      {/* Loading Screen */}
-      {!isReady && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] text-[#FFFFFF]">
-          <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full border border-white/20">
-            <div className="h-7 w-7 rounded-full border-2 border-white/20 border-t-white animate-spin"></div>
-          </div>
-          <p className="mb-2 text-xs uppercase tracking-[0.3em] font-semibold text-white/80">
-            Loading Character Experience
-          </p>
-          <div className="w-48 h-1 bg-white/20 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-white transition-all duration-150 rounded-full"
-              style={{ width: `${Math.round((loadedCount / (TOTAL_FRAMES + 1)) * 100)}%` }}
-            ></div>
-          </div>
-          <span className="text-[10px] text-white/60 mt-2 font-mono">
-            {loadedCount} / {TOTAL_FRAMES + 1} frames
-          </span>
+    <div style={{ zIndex: 2 }} className="absolute inset-0 h-full w-full select-none overflow-hidden pointer-events-none">
+      {!frontReady && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center" style={{ background: BG_COLOR }}>
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-white/30 border-t-white" />
         </div>
       )}
-
-      {/* Rock-solid Motionless Canvas (NO 3D CSS transforms) */}
       <canvas
         ref={canvasRef}
-        className="w-full h-full block object-cover transform-none will-change-transform"
-        style={{
-          background: BG_COLOR,
-          touchAction: 'manipulation',
-        }}
+        aria-label="Portrait of Airada whose head and eyes follow your cursor"
+        role="img"
+        className="block h-full w-full"
+        style={{ background: BG_COLOR, touchAction: 'manipulation' }}
       />
     </div>
   );

@@ -17,10 +17,10 @@ export const HeroContent: React.FC<HeroContentProps> = ({
 }) => {
   return (
     <div className="pointer-events-auto relative z-30 mx-auto grid w-full max-w-7xl items-center gap-4 lg:grid-cols-[minmax(320px,430px)_1fr] lg:items-center">
-      <div className="w-full max-w-[430px] select-none rounded-3xl border border-white/10 bg-black/22 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.45)] backdrop-blur-md md:p-8 lg:ml-2 lg:mt-10 lg:justify-self-start lg:bg-black/18">
+      <div className="mt-[36vh] w-full max-w-[430px] select-none sm:mt-0 rounded-3xl border border-white/10 bg-black/22 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.45)] backdrop-blur-md md:p-8 lg:ml-2 lg:mt-10 lg:justify-self-start lg:bg-black/18">
         <div className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.28em] text-[#E2E8F0]">
           <span className="inline-flex h-2 w-2 rounded-full bg-white" />
-          <span>Creative Copywriter &amp; Translator</span>
+          <span>Social Media &amp; Content</span>
         </div>
 
         <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl md:text-6xl">
@@ -28,7 +28,7 @@ export const HeroContent: React.FC<HeroContentProps> = ({
         </h1>
 
         <p className="mt-3 text-sm font-medium uppercase tracking-[0.22em] text-[#E2E8F0] sm:text-[13px]">
-          CONTENT WRITER &amp; TRANSLATOR | SOCIAL MEDIA MARKETING
+          SOCIAL CONTENT · SHORT-FORM VIDEO · COPY
         </p>
 
         <div className="mt-5 flex items-center gap-2 text-sm text-[#E2E8F0]">
@@ -44,7 +44,7 @@ export const HeroContent: React.FC<HeroContentProps> = ({
         )}
 
         <p className="mt-5 max-w-xl text-sm leading-7 text-[#E2E8F0] sm:text-[15px]">
-          Versatile Copywriter &amp; Translator with 6+ years of experience in content creation, JP/EN to TH translation, and administrative operations.
+          I plan, write and produce social content, from the monthly calendar and copy to storyboards, shoots and Reels. 6+ years in content, working in Thai, English and Japanese.
         </p>
 
         <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

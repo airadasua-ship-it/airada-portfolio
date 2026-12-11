@@ -1,0 +1,10 @@
+node_modules/
+.venv/
+dist/
+scratch/
+character_mp4/
+Claude outputs/
+.DS_Store
+*.mp4
+*.png
+!public/**/*.png

@@ -286,7 +286,7 @@ export const Modals: React.FC<ModalsProps> = ({ activeModal, onClose }) => {
                   Curriculum Vitae
                 </span>
                 <h2 className="text-3xl font-bold font-editorial mt-1 text-white">Airada Suanjan</h2>
-                <p className="text-xs text-white/70 font-mono">Content Writer &amp; Translator</p>
+                <p className="text-xs text-white/70 font-mono">Social Media &amp; Content</p>
               </div>
               <button
                 onClick={() => {
